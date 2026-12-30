@@ -1,13 +1,22 @@
-import json
 import os
+import time
 
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()
+
 adress = os.environ["ZEEBE_REST_ADDRESS"]
 
+_token = None
+_token_expires = 0
+
+
 def get_token():
+    global _token, _token_expires
+    if _token and time.time() < _token_expires - 60:
+        return _token
+
     response = requests.post(
         os.environ["CAMUNDA_OAUTH_URL"],
         data={
@@ -20,22 +29,26 @@ def get_token():
     )
     response.raise_for_status()
     body = response.json()
-    return body["access_token"]
+    _token = body["access_token"]
+    _token_expires = time.time() + body["expires_in"]
+    return _token
 
 
-def camunda(method, path):
+def camunda(method, path, json=None):
     url = f"{adress}/v2{path}"
     token = get_token()
     response = requests.request(
-        method, 
+        method,
         url,
         headers={"Authorization": f"Bearer {token}"},
+        json=json,
         timeout=30,
     )
     response.raise_for_status()
-    return response.json()
+    if response.content:
+        return response.json()
+    return None
 
 
 if __name__ == "__main__":
-    topo = camunda("GET", "/topology")
-    print(topo)
+    print(camunda("GET", "/topology")["gatewayVersion"])
